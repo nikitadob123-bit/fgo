@@ -1,0 +1,122 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';
+
+// --- КОНФИГУРАЦИЯ МОДЕЛЕЙ ---
+// Замените эти ссылки на ваши прямые URL к .glb файлам
+const PLAYER_MODEL_URL = 'https://raw.githubusercontent.com'; 
+const ENEMY_MODEL_URL = 'https://raw.githubusercontent.com';
+
+let enemyHP = 5000;
+let playerNP = 0;
+const MAX_HP = 5000;
+
+// --- 1. СЦЕНА И СВЕТ ---
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x050510);
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const light = new THREE.DirectionalLight(0xffffff, 2);
+light.position.set(5, 10, 5);
+scene.add(light);
+scene.add(new THREE.AmbientLight(0x404040, 3));
+
+// --- 2. ЭФФЕКТ ПРИЗЫВА (Магический круг) ---
+const circleTexture = new THREE.TextureLoader().load('https://threejs.org');
+const circleGeo = new THREE.RingGeometry(1.2, 1.5, 64);
+const circleMat = new THREE.MeshBasicMaterial({ 
+    color: 0x00ffff, 
+    side: THREE.DoubleSide, 
+    transparent: true, 
+    opacity: 0.8,
+    map: circleTexture
+});
+const summonCircle = new THREE.Mesh(circleGeo, circleMat);
+summonCircle.rotation.x = Math.PI / 2;
+scene.add(summonCircle);
+
+// --- 3. ЗАГРУЗКА ПЕРСОНАЖЕЙ FGO ---
+const loader = new GLTFLoader();
+let player, enemy, mixer;
+
+// Загрузка игрока (Servant)
+loader.load(PLAYER_MODEL_URL, (gltf) => {
+    player = gltf.scene;
+    player.scale.set(1.5, 1.5, 1.5);
+    player.position.set(0, 0, 0);
+    scene.add(player);
+    
+    if (gltf.animations.length > 0) {
+        mixer = new THREE.AnimationMixer(player);
+        mixer.clipAction(gltf.animations[0]).play();
+    }
+});
+
+// Загрузка врага (Enemy)
+loader.load(ENEMY_MODEL_URL, (gltf) => {
+    enemy = gltf.scene;
+    enemy.scale.set(1.2, 1.2, 1.2);
+    enemy.position.set(0, 0, -5);
+    scene.add(enemy);
+});
+
+camera.position.set(0, 3, 7);
+camera.lookAt(0, 1, -2);
+
+// --- 4. БОЕВАЯ ЛОГИКА И ИНТЕРФЕЙС ---
+const hpBar = document.getElementById('hp-bar-inner'); // Предположим, вы добавили эти ID в HTML
+const npValue = document.getElementById('np-value');
+
+function executeTurn(cards) {
+    let damage = 0;
+    let npGain = 0;
+
+    cards.forEach(type => {
+        if (type === 'Buster') damage += 800;
+        if (type === 'Arts') { damage += 300; npGain += 25; }
+        if (type === 'Quick') { damage += 450; npGain += 5; }
+    });
+
+    performAttackAnimation(damage, npGain);
+}
+
+function performAttackAnimation(dmg, np) {
+    if (!player || !enemy) return;
+
+    const startPos = player.position.clone();
+    const targetPos = enemy.position.clone().add(new THREE.Vector3(0, 0, 1));
+
+    // Рывок вперед
+    new TWEEN.Tween(player.position)
+        .to(targetPos, 400)
+        .easing(TWEEN.Easing.Quadratic.Out)
+        .onComplete(() => {
+            // Удар и возврат
+            enemyHP = Math.max(0, enemyHP - dmg);
+            playerNP = Math.min(100, playerNP + np);
+            updateUI();
+            
+            new TWEEN.Tween(player.position)
+                .to(startPos, 300)
+                .delay(200)
+                .start();
+        })
+        .start();
+}
+
+function updateUI() {
+    document.querySelector('.hp-fill').style.width = (enemyHP / MAX_HP * 100) + '%';
+    document.querySelector('.np-text').innerText = `NP: ${playerNP}%`;
+}
+
+// Рендер-цикл
+function animate(time) {
+    requestAnimationFrame(animate);
+    TWEEN.update(time);
+    if (mixer) mixer.update(0.016);
+    summonCircle.rotation.z += 0.01; // Вращение круга призыва
+    renderer.render(scene, camera);
+}
+animate();
